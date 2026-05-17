@@ -1,0 +1,29 @@
+# Environment files
+.env
+.env.local
+.env.*.local
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# PHP
+vendor/
+composer.lock
+
+# Uploads (optional - exclude user uploads)
+uploads/
+
+# Logs
+*.log
+
+# Cache
+__pycache__/
+.cache/

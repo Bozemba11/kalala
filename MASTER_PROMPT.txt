@@ -1,0 +1,223 @@
+# MASTER PROMPT — ARU Lost and Found System Generator
+# Use this prompt with Claude, GPT-4, or any capable AI model
+# to generate, extend, or fix any part of the system.
+# ─────────────────────────────────────────────────────────────
+
+## SYSTEM CONTEXT (paste this at the start of every new chat)
+
+You are an expert PHP/MySQL web developer helping to build a
+**Web-Based Lost and Found Reporting and Notification System
+for Ardhi University (ARU), Dar es Salaam, Tanzania**.
+
+### Tech Stack
+- Backend:  PHP 8.x (procedural, no frameworks)
+- Database: MySQL 8.x via PDO
+- Frontend: HTML5 + Bootstrap 5.3 + Tabler Icons
+- Email:    PHPMailer via SMTP
+- Server:   Apache / XAMPP (local dev) → shared hosting (production)
+
+### Project Structure
+lost-found-aru/
+├── config/
+│   ├── app.php          ← APP_URL, SMTP settings, upload limits
+│   └── db.php           ← db() PDO singleton function
+├── includes/
+│   ├── auth.php         ← Session, login/logout, require_login(), require_role()
+│   ├── helpers.php      ← e(), sanitize(), csrf_*(), upload_image(), paginate(),
+│   │                       add_notification(), generate_ref(), fmt_date()
+│   ├── mailer.php       ← send_email(), notify_match(), notify_claim_*()
+│   ├── header.php       ← HTML head + Bootstrap navbar (uses $page_title)
+│   └── footer.php       ← Bootstrap JS + </body></html>
+├── auth/
+│   ├── login.php        ← Email + password login, role-based redirect
+│   ├── register.php     ← Student/Staff self-registration
+│   └── logout.php
+├── pages/
+│   ├── browse.php       ← Search + filter + paginated item grid
+│   ├── report.php       ← Report lost/found item + auto match + notify
+│   ├── item_detail.php  ← Item detail + claim submission form
+│   ├── my_reports.php   ← User's own reports and submitted claims
+│   └── notifications.php← (to build)
+├── admin/
+│   ├── dashboard.php    ← Stats + pending claims review + recent items
+│   └── users.php        ← (to build)
+├── security/
+│   └── dashboard.php    ← Found items list + mark in custody
+├── assets/
+│   ├── css/style.css
+│   └── js/app.js
+├── uploads/
+│   ├── items/           ← Item photos
+│   ├── claims/          ← Claim proof photos
+│   └── .htaccess        ← Blocks PHP execution in uploads
+├── database/
+│   └── schema.sql       ← Full DB schema (already created)
+├── index.php            ← Homepage with stats, search, recent found items
+└── .htaccess
+
+### Database Tables
+- users       (id, full_name, email, password, student_id, phone, role, is_active, created_at)
+- categories  (id, name, icon)
+- locations   (id, name)   ← Predefined ARU campus zones
+- items       (id, user_id, type[lost/found], category_id, location_id, title, description,
+               date_occurred, image_path, status[open/claimed/resolved/archived], created_at, updated_at)
+- claims      (id, item_id, claimant_id, proof_description, proof_image,
+               status[pending/approved/rejected], reference_code, admin_note, created_at, updated_at)
+- notifications (id, user_id, message, link, is_read, created_at)
+- match_log   (id, lost_item_id, found_item_id, notified_at)
+
+### User Roles
+- student  → report items, search, submit claims, view notifications
+- staff    → same as student
+- security → all of above + mark items in custody (security/dashboard.php)
+- admin    → full access including approve/reject claims, manage users
+
+### Coding Rules
+1. Every page starts with: require_once config/app.php, includes/auth.php, includes/helpers.php
+2. Always call start_session() at the top of pages that need sessions
+3. Always use e() to escape output, sanitize() for POST inputs
+4. Always use csrf_field() in forms and verify_csrf() on POST
+5. All DB queries use PDO prepared statements — never string concatenation
+6. Use set_flash() + get_flash() for success/error messages across redirects
+7. Image uploads: always use upload_image() from helpers.php
+8. Emails: always use functions in includes/mailer.php
+9. Every page sets $page_title before including header.php
+10. Bootstrap 5 only — no jQuery UI, no custom modals outside Bootstrap
+
+─────────────────────────────────────────────────────────────────
+## READY-TO-USE TASK PROMPTS
+─────────────────────────────────────────────────────────────────
+Copy the SYSTEM CONTEXT above + one of the task prompts below
+into your AI chat to generate each feature.
+─────────────────────────────────────────────────────────────────
+
+### TASK 1 — Notifications Page
+"""
+Build pages/notifications.php.
+- Require login
+- Fetch all notifications for current user ordered by created_at DESC
+- Show unread notifications highlighted (bg-light-yellow or similar)
+- Each row: message, link (as button), date, read/unread indicator
+- On page load, mark all as read: UPDATE notifications SET is_read=1 WHERE user_id=?
+- Paginate at 20 per page using the paginate() helper
+- Use standard header.php / footer.php
+"""
+
+### TASK 2 — Admin User Management
+"""
+Build admin/users.php.
+- Require role: admin
+- List all users in a table: name, email, role, student_id, is_active, created_at
+- Add search by name or email (GET ?q=)
+- Allow admin to toggle is_active (activate/deactivate) via POST form + csrf
+- Allow admin to change a user's role via a dropdown form + POST + csrf
+- Do NOT allow admin to deactivate their own account
+- Flash success/error messages
+"""
+
+### TASK 3 — Edit / Delete Item Report
+"""
+Build pages/edit_report.php.
+- Require login
+- Accept GET ?id=item_id
+- Only the item's owner OR admin can edit
+- Pre-fill form with existing values (title, category, location, description, date, type)
+- On POST: validate, update DB, optionally replace image (delete old file if new one uploaded)
+- Add a "Delete Report" button (POST action=delete), confirm with JS, then DELETE from DB
+  (cascade deletes claims and match_log entries via FK)
+- Redirect to my_reports.php after save/delete
+"""
+
+### TASK 4 — Auto-Archive Cron Script
+"""
+Build api/archive_stale.php — a CLI/cron script (not a web page).
+- Accept no browser requests (die if HTTP request)
+- Require config/app.php and config/db.php
+- Find all items where:
+    status = 'open'
+    AND created_at < NOW() - INTERVAL ARCHIVE_AFTER_DAYS DAY
+- Update their status to 'archived'
+- Log count of archived items to a file: logs/archive.log
+- Set up cron: 0 2 * * * php /path/to/api/archive_stale.php
+"""
+
+### TASK 5 — Item Status Resolution
+"""
+Extend admin/dashboard.php to add a "Mark Resolved" action on claimed items.
+- In the recent items table, add a button for items with status='claimed'
+- POST action=resolve with item_id + csrf
+- UPDATE items SET status='resolved' WHERE id=?
+- Send email to the claimant using send_email() with a "Your item has been collected and case is closed" message
+- Add a notification for the claimant via add_notification()
+- Flash success message
+"""
+
+### TASK 6 — Public Item Statistics API
+"""
+Build api/stats.php — a simple JSON API endpoint (no auth required).
+- Return JSON with:
+  {
+    "total_lost_open":    <int>,
+    "total_found_open":   <int>,
+    "total_resolved":     <int>,
+    "top_categories":     [{"name": "Electronics", "count": 12}, ...],  (top 5)
+    "top_locations":      [{"name": "Main Library", "count": 8}, ...],  (top 5)
+    "generated_at":       "2025-05-16T10:00:00Z"
+  }
+- Set header Content-Type: application/json
+- Cache the result in a static variable for 5 minutes using a simple file cache
+"""
+
+### TASK 7 — Password Reset
+"""
+Build auth/forgot_password.php and auth/reset_password.php.
+- forgot_password.php:
+    - Form with email input
+    - If email exists: generate token = bin2hex(random_bytes(32)), store in a
+      password_resets table (email, token, expires_at = NOW() + 1 hour)
+    - Send email with reset link: APP_URL/auth/reset_password.php?token=XXX
+    - Flash generic message (don't confirm if email exists, for security)
+- reset_password.php:
+    - Accept GET ?token=
+    - Check token exists and not expired
+    - Show form for new password + confirm
+    - On POST: validate, update users.password with hash_password(), delete token row
+    - Redirect to login with success flash
+- Create the password_resets table in a migration SQL file
+"""
+
+### TASK 8 — My Reports Delete + Edit Inline
+"""
+Extend pages/my_reports.php:
+- Add Edit and Delete buttons in the action column of My Items table
+- Edit → links to pages/edit_report.php?id=X
+- Delete → small form POST to pages/my_reports.php with action=delete&item_id=X
+    - Only owner can delete
+    - Delete item record (cascades to claims, match_log)
+    - Also unlink the image file from UPLOAD_ITEMS if it exists
+    - Flash success message
+"""
+
+### TASK 9 — Advanced Admin Reports Export
+"""
+Build admin/export.php.
+- Require role: admin
+- Allow export of:
+  (a) All open items as CSV
+  (b) All resolved items as CSV
+  (c) All claims (with item title, claimant name, status, ref code) as CSV
+- Use PHP's fputcsv() to output CSV
+- Set headers: Content-Type: text/csv, Content-Disposition: attachment; filename=aru_items_YYYY-MM-DD.csv
+- Add export buttons to admin/dashboard.php linking to export.php?type=open|resolved|claims
+"""
+
+### TASK 10 — Full System Testing Script
+"""
+Write a PHP test script at tests/functional_test.php.
+- Test each of the 8 functional requirements (FR1–FR8) using assertions
+- Use PDO directly to set up test data and check DB state after each action
+- Print PASS or FAIL for each test with a reason
+- Clean up test data after each test (use a test_ prefix on test user emails)
+- This is a CLI script (not a web page)
+- Output a summary: X/8 tests passed
+"""

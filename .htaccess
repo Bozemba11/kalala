@@ -1,0 +1,12 @@
+Options -Indexes
+ServerSignature Off
+
+# Block direct access to sensitive files
+<FilesMatch "(config\.php|\.env|composer\.json|composer\.lock)">
+  Deny from all
+</FilesMatch>
+
+# PHP settings
+php_value upload_max_filesize 3M
+php_value post_max_size 5M
+php_value max_execution_time 60

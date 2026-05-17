@@ -1,0 +1,132 @@
+:root {
+  --aru-blue:  #1F3864;
+  --aru-light: #2E5496;
+}
+
+html { scroll-behavior: smooth; }
+
+body {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ── Navbar ───────────────────────────────────── */
+.navbar { background-color: var(--aru-blue) !important; }
+
+/* ── Skip to content ──────────────────────────── */
+.skip-link {
+  position: absolute;
+  top: -100%;
+  left: 0;
+  z-index: 9999;
+  padding: 8px 16px;
+  background: #fff;
+  color: var(--aru-blue);
+  font-weight: 600;
+  text-decoration: none;
+}
+.skip-link:focus {
+  top: 0;
+}
+
+/* ── Cards ────────────────────────────────────── */
+.card { border-radius: 10px; transition: box-shadow .25s ease, transform .25s ease; }
+.card:hover { box-shadow: 0 6px 20px rgba(0,0,0,0.10) !important; }
+
+/* Stat cards */
+.card-stat {
+  transition: transform .25s ease, box-shadow .25s ease;
+}
+.card-stat:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 8px 24px rgba(0,0,0,0.12) !important;
+}
+
+/* ── Badges ───────────────────────────────────── */
+.badge { font-weight: 500; letter-spacing: 0.02em; }
+
+/* ── Mark / highlight ─────────────────────────── */
+mark {
+  background: #fff3cd;
+  padding: 0 2px;
+  border-radius: 2px;
+}
+
+/* ── Item image placeholder ───────────────────── */
+.item-icon-placeholder {
+  height: 140px;
+  background: #f8f9fa;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 40px;
+  color: #ccc;
+}
+
+/* ── Notification dot ─────────────────────────── */
+.notif-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #dc3545;
+  display: inline-block;
+}
+
+/* ── Footer ───────────────────────────────────── */
+footer { margin-top: auto; }
+
+/* ── Focus styles (accessibility) ─────────────── */
+:focus-visible {
+  outline: 3px solid var(--aru-blue);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.btn:focus-visible, .form-control:focus-visible, .form-select:focus-visible {
+  box-shadow: 0 0 0 3px rgba(31,56,100,0.25);
+}
+
+/* ── Form validation ──────────────────────────── */
+.was-validated .form-control:invalid:focus,
+.was-validated .form-select:invalid:focus {
+  box-shadow: 0 0 0 3px rgba(220,53,69,0.25);
+}
+.was-validated .form-control:valid:focus,
+.was-validated .form-select:valid:focus {
+  box-shadow: 0 0 0 3px rgba(25,135,84,0.25);
+}
+
+/* ── Table tweaks ─────────────────────────────── */
+.table > thead > tr > th {
+  font-weight: 600;
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #6c757d;
+}
+
+/* ── Hero section ─────────────────────────────── */
+.hero-section {
+  background: linear-gradient(135deg, var(--aru-blue) 0%, var(--aru-light) 100%);
+}
+
+/* ── List group (notifications) ───────────────── */
+.list-group-item { transition: background .2s ease; }
+
+/* ── Flash icons ──────────────────────────────── */
+.alert i { flex-shrink: 0; }
+
+/* ── Pagination tweaks ────────────────────────── */
+.page-link { transition: background .2s ease, color .2s ease; }
+
+/* ── Responsive ───────────────────────────────── */
+@media (max-width: 576px) {
+  .table-responsive { font-size: 0.85rem; }
+  .display-5 { font-size: 1.75rem; }
+  .display-6 { font-size: 1.5rem; }
+  .navbar-brand { font-size: 1rem; }
+}
+
+@media (max-width: 768px) {
+  .card-stat .display-6 { font-size: 1.75rem; }
+}
