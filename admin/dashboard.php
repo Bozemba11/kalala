@@ -1,6 +1,6 @@
 <?php
 // ============================================================
-// admin/dashboard.php
+// admin/dashboard.php — Operations / Management Dashboard
 // ============================================================
 require_once __DIR__ . '/../config/app.php';
 require_once __DIR__ . '/../includes/auth.php';
@@ -10,66 +10,53 @@ require_once __DIR__ . '/../includes/mailer.php';
 require_role('admin');
 $pdo = db();
 
-// Handle claim action
+// ── Handle POST actions ──
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && verify_csrf()) {
     $action = $_POST['action'] ?? '';
 
-    // Handle resolve item (no claim lookup needed)
+    if ($action === 'mark_custody') {
+        try {
+            $item_id = (int)($_POST['item_id'] ?? 0);
+            $pdo->prepare("UPDATE items SET status='claimed' WHERE id=? AND status='open'")->execute([$item_id]);
+            $item_row = $pdo->prepare("SELECT user_id, title FROM items WHERE id=?");
+            $item_row->execute([$item_id]);
+            $item_info = $item_row->fetch();
+            if ($item_info) {
+                add_notification($item_info['user_id'], "Found item '{$item_info['title']}' moved to custody.", "/pages/item_detail.php?id=$item_id");
+                $reporter = $pdo->prepare("SELECT email, full_name FROM users WHERE id=?");
+                $reporter->execute([$item_info['user_id']]);
+                $r = $reporter->fetch();
+                if ($r) notify_custody($r['email'], $r['full_name'], $item_info['title'], $item_id);
+            }
+            set_flash('success', 'Item moved to custody.');
+        } catch (\PDOException $e) { log_exception($e); set_flash('error', 'Something went wrong.'); }
+        header("Location: " . APP_URL . "/admin/dashboard.php"); exit;
+    }
+
     if ($action === 'resolve') {
         try {
             $item_id = (int)($_POST['item_id'] ?? 0);
             $pdo->prepare("UPDATE items SET status='resolved' WHERE id=? AND status='claimed'")->execute([$item_id]);
-        // Notify the item reporter
-        $item_row = $pdo->prepare("SELECT user_id, title FROM items WHERE id=?");
-        $item_row->execute([$item_id]);
-        $item_info = $item_row->fetch();
-        if ($item_info) {
-            add_notification($item_info['user_id'],
-                "Your item '{$item_info['title']}' has been marked as resolved.",
-                "/pages/item_detail.php?id=$item_id"
-            );
-            $reporter = $pdo->prepare("SELECT email, full_name FROM users WHERE id=?");
-            $reporter->execute([$item_info['user_id']]);
-            $r = $reporter->fetch();
-            if ($r) {
-                require_once __DIR__ . '/../includes/mailer.php';
-                notify_resolved($r['email'], $r['full_name'], $item_info['title'], $item_id);
+            $item_row = $pdo->prepare("SELECT user_id, title FROM items WHERE id=?");
+            $item_row->execute([$item_id]);
+            $item_info = $item_row->fetch();
+            if ($item_info) {
+                add_notification($item_info['user_id'], "Item '{$item_info['title']}' marked resolved.", "/pages/item_detail.php?id=$item_id");
+                $reporter = $pdo->prepare("SELECT email, full_name FROM users WHERE id=?");
+                $reporter->execute([$item_info['user_id']]);
+                $r = $reporter->fetch();
+                if ($r) notify_resolved($r['email'], $r['full_name'], $item_info['title'], $item_id);
             }
-        }
-        // Also notify the claimant
-        $claimant_row = $pdo->prepare("
-            SELECT cl.claimant_id, u.email, u.full_name
-            FROM claims cl
-            JOIN users u ON u.id = cl.claimant_id
-            WHERE cl.item_id=? AND cl.status='approved'
-            LIMIT 1
-        ");
-        $claimant_row->execute([$item_id]);
-        $claimant = $claimant_row->fetch();
-        if ($claimant) {
-            add_notification($claimant['claimant_id'],
-                "Your claim for this item has been finalized. Item marked as resolved.",
-                "/pages/item_detail.php?id=$item_id"
-            );
-        }
-            set_flash('success', "Item marked as resolved.");
-        } catch (\PDOException $e) {
-            log_exception($e);
-            set_flash('error', "Something went wrong. Please try again.");
-        }
+            set_flash('success', 'Item marked resolved.');
+        } catch (\PDOException $e) { log_exception($e); set_flash('error', 'Error.'); }
         header("Location: " . APP_URL . "/admin/dashboard.php"); exit;
     }
 
-    // Handle approve / reject
     $claim_id = (int)($_POST['claim_id'] ?? 0);
     $note     = sanitize($_POST['admin_note'] ?? '');
-
     $claim_row = $pdo->prepare("
-        SELECT cl.*, i.title AS item_title, i.id AS item_id,
-               u.email, u.full_name
-        FROM claims cl
-        JOIN items i ON i.id = cl.item_id
-        JOIN users u ON u.id = cl.claimant_id
+        SELECT cl.*, i.title AS item_title, i.id AS item_id, u.email, u.full_name
+        FROM claims cl JOIN items i ON i.id = cl.item_id JOIN users u ON u.id = cl.claimant_id
         WHERE cl.id = ?
     ");
     $claim_row->execute([$claim_id]);
@@ -79,214 +66,439 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && verify_csrf()) {
         try {
             if ($action === 'approve') {
                 $ref = generate_ref();
-                $pdo->prepare("UPDATE claims SET status='approved', reference_code=?, admin_note=? WHERE id=?")
-                    ->execute([$ref, $note, $claim_id]);
-                $pdo->prepare("UPDATE items SET status='claimed' WHERE id=?")
-                    ->execute([$claim['item_id']]);
-                add_notification($claim['claimant_id'] ?? 0,
-                    "Your claim for '{$claim['item_title']}' was approved. Reference: $ref",
-                    "/pages/item_detail.php?id={$claim['item_id']}"
-                );
+                $pdo->prepare("UPDATE claims SET status='approved', reference_code=?, admin_note=? WHERE id=?")->execute([$ref, $note, $claim_id]);
+                $pdo->prepare("UPDATE items SET status='claimed' WHERE id=?")->execute([$claim['item_id']]);
+                add_notification($claim['claimant_id'], "Claim for '{$claim['item_title']}' approved. Ref: $ref", "/pages/item_detail.php?id={$claim['item_id']}");
                 notify_claim_approved($claim['email'], $claim['full_name'], $claim['item_title'], $ref);
-                set_flash('success', "Claim approved. Reference: $ref");
+                set_flash('success', "Approved. Ref: $ref");
             } elseif ($action === 'reject') {
-                $pdo->prepare("UPDATE claims SET status='rejected', admin_note=? WHERE id=?")
-                    ->execute([$note, $claim_id]);
-                add_notification($claim['claimant_id'] ?? 0,
-                    "Your claim for '{$claim['item_title']}' was not approved. Reason: " . ($note ?: 'Insufficient proof provided.'),
-                    "/pages/item_detail.php?id={$claim['item_id']}"
-                );
-                notify_claim_rejected($claim['email'], $claim['full_name'], $claim['item_title'], $note ?: 'Insufficient proof provided.');
-                set_flash('warning', "Claim rejected.");
+                $pdo->prepare("UPDATE claims SET status='rejected', admin_note=? WHERE id=?")->execute([$note, $claim_id]);
+                add_notification($claim['claimant_id'], "Claim for '{$claim['item_title']}' rejected.", "/pages/item_detail.php?id={$claim['item_id']}");
+                notify_claim_rejected($claim['email'], $claim['full_name'], $claim['item_title'], $note ?: 'Insufficient proof.');
+                set_flash('warning', 'Claim rejected.');
             }
-        } catch (\PDOException $e) {
-            log_exception($e);
-            set_flash('error', "Something went wrong processing the claim. Please try again.");
-        }
+        } catch (\PDOException $e) { log_exception($e); set_flash('error', 'Error processing claim.'); }
         header("Location: " . APP_URL . "/admin/dashboard.php"); exit;
     }
 }
 
-// Stats
+// ── Data ──
 $stats = get_item_stats();
 
 $pending_claims = $pdo->query("
-    SELECT cl.*, i.title AS item_title, i.type AS item_type,
-           u.full_name AS claimant_name, u.email AS claimant_email,
-           u.student_id
-    FROM claims cl
-    JOIN items i ON i.id = cl.item_id
-    JOIN users u ON u.id = cl.claimant_id
-    WHERE cl.status = 'pending'
-    ORDER BY cl.created_at ASC
+    SELECT cl.*, i.title AS item_title, i.type AS item_type, i.status AS item_status,
+           u.full_name AS claimant_name, u.email AS claimant_email, u.student_id
+    FROM claims cl JOIN items i ON i.id = cl.item_id JOIN users u ON u.id = cl.claimant_id
+    WHERE cl.status = 'pending' ORDER BY cl.created_at ASC
 ")->fetchAll();
 
-$claimed_items = $pdo->query("
-    SELECT i.*, c.name AS cat_name, l.name AS loc_name, u.full_name AS reporter
-    FROM items i
-    JOIN categories c ON c.id=i.category_id
-    JOIN locations  l ON l.id=i.location_id
-    JOIN users      u ON u.id=i.user_id
-    WHERE i.status='claimed'
-    ORDER BY i.updated_at DESC
+$custody_items = $pdo->query("
+    SELECT i.id, i.title, i.status, i.updated_at, c.name AS cat_name, l.name AS loc_name,
+           u.full_name AS reporter
+    FROM items i JOIN categories c ON c.id=i.category_id JOIN locations l ON l.id=i.location_id JOIN users u ON u.id=i.user_id
+    WHERE i.status = 'claimed' ORDER BY i.updated_at DESC LIMIT 10
 ")->fetchAll();
 
-$recent_items = $pdo->query("
-    SELECT i.*, c.name AS cat_name, l.name AS loc_name, u.full_name AS reporter
-    FROM items i
-    JOIN categories c ON c.id=i.category_id
-    JOIN locations  l ON l.id=i.location_id
-    JOIN users      u ON u.id=i.user_id
-    ORDER BY i.created_at DESC LIMIT 10
+$recent_lost = $pdo->query("
+    SELECT i.id, i.title, i.type, i.status, i.created_at, c.name AS cat_name, l.name AS loc_name, u.full_name AS reporter
+    FROM items i JOIN categories c ON c.id=i.category_id JOIN locations l ON l.id=i.location_id JOIN users u ON u.id=i.user_id
+    WHERE i.type='lost' ORDER BY i.created_at DESC LIMIT 8
 ")->fetchAll();
 
-$page_title = 'Admin Dashboard';
-require_once __DIR__ . '/../includes/header.php';
+$recent_found = $pdo->query("
+    SELECT i.id, i.title, i.type, i.status, i.created_at, c.name AS cat_name, l.name AS loc_name, u.full_name AS reporter
+    FROM items i JOIN categories c ON c.id=i.category_id JOIN locations l ON l.id=i.location_id JOIN users u ON u.id=i.user_id
+    WHERE i.type='found' ORDER BY i.created_at DESC LIMIT 8
+")->fetchAll();
+
+$activity = $pdo->query("
+    SELECT i.id, i.title, i.type, i.status, i.created_at, l.name AS loc_name
+    FROM items i JOIN locations l ON l.id = i.location_id
+    ORDER BY i.created_at DESC LIMIT 15
+")->fetchAll();
+
+$chart_categories = $pdo->query("SELECT c.name, COUNT(i.id) AS count FROM categories c LEFT JOIN items i ON i.category_id = c.id GROUP BY c.id, c.name ORDER BY count DESC")->fetchAll();
+$chart_monthly = $pdo->query("SELECT DATE_FORMAT(created_at, '%b %y') AS month, COUNT(*) AS count FROM items WHERE created_at >= DATE_SUB(NOW(), INTERVAL 6 MONTH) GROUP BY month ORDER BY MIN(created_at) ASC")->fetchAll();
+$chart_status = $pdo->query("SELECT status, COUNT(*) AS count FROM items GROUP BY status")->fetchAll();
+$chart_type = $pdo->query("SELECT type, COUNT(*) AS count FROM items GROUP BY type")->fetchAll();
+
+$page_title = 'Dashboard';
+require_once __DIR__ . '/../includes/admin_header.php';
 ?>
-<div class="d-flex justify-content-between align-items-center mb-4">
-  <h4><i class="ti ti-layout-dashboard me-1"></i>Admin Dashboard</h4>
-  <a href="<?= APP_URL ?>/admin/users.php" class="btn btn-sm btn-outline-primary"><i class="ti ti-users me-1"></i>Manage Users</a>
+
+<!-- Page header -->
+<div class="page-header d-flex justify-content-between align-items-start">
+  <div>
+    <h4>Operations Dashboard</h4>
+    <span class="text-muted">Lost &amp; Found Management System</span>
+  </div>
+  <div class="d-flex gap-2">
+    <a href="<?= APP_URL ?>/admin/users.php" class="btn btn-ops"><i class="ti ti-users me-1"></i>Users</a>
+    <a href="<?= APP_URL ?>/admin/export.php?type=claims" class="btn btn-ops"><i class="ti ti-download me-1"></i>Export</a>
+  </div>
 </div>
 
-<!-- Stats row -->
-<div class="row g-3 mb-4">
-  <?php foreach ([
-    ['Lost Open',    $stats['lost_open'],  'danger',  'ti-alert-circle'],
-    ['Found Open',   $stats['found_open'], 'success', 'ti-circle-check'],
-    ['Claimed',      $stats['claimed'],    'warning', 'ti-tag'],
-    ['Resolved',     $stats['resolved'],   'primary', 'ti-rosette'],
-  ] as [$label,$val,$color,$icon]): ?>
-  <div class="col-md-3">
-    <div class="card card-stat border-<?= $color ?> text-center py-3">
-      <i class="ti <?= $icon ?> text-<?= $color ?>" style="font-size:32px"></i>
-      <div class="display-6 fw-bold text-<?= $color ?>"><?= (int)$val ?></div>
-      <div class="text-muted small"><?= $label ?></div>
+<!-- Status bar -->
+<div class="status-bar">
+  <span class="status-dot-live"></span>
+  <span class="status-bar-text">System online &mdash; <strong><?= (int)$stats['lost_open'] + (int)$stats['found_open'] ?> open</strong> reports &mdash; <?= count($pending_claims) ?> pending claims &mdash; Last updated: <?= date('H:i') ?></span>
+</div>
+
+<!-- ── Metrics Row ─────────────────────────────── -->
+<div class="metric-row">
+  <div class="metric-card">
+    <div class="metric-header">
+      <span class="metric-label">Lost Open</span>
+      <div class="metric-icon bg-danger-subtle-ops"><i class="ti ti-alert-circle color-danger"></i></div>
     </div>
+    <div class="metric-value color-danger"><?= (int)$stats['lost_open'] ?></div>
+    <div class="metric-desc">Active lost reports</div>
   </div>
-  <?php endforeach; ?>
+  <div class="metric-card">
+    <div class="metric-header">
+      <span class="metric-label">Found Open</span>
+      <div class="metric-icon bg-success-subtle-ops"><i class="ti ti-circle-check color-success"></i></div>
+    </div>
+    <div class="metric-value color-success"><?= (int)$stats['found_open'] ?></div>
+    <div class="metric-desc">Awaiting claims</div>
+  </div>
+  <div class="metric-card">
+    <div class="metric-header">
+      <span class="metric-label">In Custody</span>
+      <div class="metric-icon bg-warning-subtle-ops"><i class="ti ti-lock color-warning"></i></div>
+    </div>
+    <div class="metric-value color-warning"><?= (int)$stats['claimed'] ?></div>
+    <div class="metric-desc">Held for collection</div>
+  </div>
+  <div class="metric-card">
+    <div class="metric-header">
+      <span class="metric-label">Resolved</span>
+      <div class="metric-icon bg-info-subtle-ops"><i class="ti ti-checks color-info"></i></div>
+    </div>
+    <div class="metric-value color-info"><?= (int)$stats['resolved'] ?></div>
+    <div class="metric-desc">Items returned</div>
+  </div>
 </div>
 
-<!-- Pending Claims -->
-<div class="card shadow-sm mb-4">
-  <div class="card-header bg-white fw-semibold">
-    <i class="ti ti-file-check me-1"></i>Pending Claims
-    <span class="badge bg-danger ms-1"><?= count($pending_claims) ?></span>
-  </div>
-  <div class="card-body p-0">
-    <?php if (empty($pending_claims)): ?>
-      <p class="text-muted p-3 mb-0">No pending claims.</p>
-    <?php else: ?>
-    <div class="table-responsive">
-      <table class="table table-hover mb-0">
-        <thead class="table-light"><tr>
-          <th>Item</th><th>Claimant</th><th>Proof Description</th><th>Submitted</th><th>Action</th>
-        </tr></thead>
-        <tbody>
-        <?php foreach ($pending_claims as $cl): ?>
-        <tr>
-          <td><?= e($cl['item_title']) ?> <span class="badge bg-<?= item_type_color($cl['item_type']) ?>"><?= $cl['item_type'] ?></span></td>
-          <td><?= e($cl['claimant_name']) ?><br><small class="text-muted"><?= e($cl['student_id'] ?? '') ?></small></td>
-          <td><small><?= e(substr($cl['proof_description'],0,100)) ?>…</small></td>
-          <td><small><?= fmt_date($cl['created_at']) ?></small></td>
-          <td>
-            <button class="btn btn-xs btn-success btn-sm" data-bs-toggle="modal" data-bs-target="#claimModal<?= $cl['id'] ?>">Review</button>
-          </td>
-        </tr>
-        <!-- Modal -->
-        <div class="modal fade" id="claimModal<?= $cl['id'] ?>" tabindex="-1">
-          <div class="modal-dialog">
-            <div class="modal-content">
-              <div class="modal-header"><h5 class="modal-title">Review Claim</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
-              <div class="modal-body">
-                <p><strong>Item:</strong> <?= e($cl['item_title']) ?></p>
-                <p><strong>Claimant:</strong> <?= e($cl['claimant_name']) ?> (<?= e($cl['claimant_email']) ?>)</p>
-                <p><strong>Proof:</strong><br><?= nl2br(e($cl['proof_description'])) ?></p>
-                <?php if ($cl['proof_image']): ?>
-                  <img src="<?= APP_URL ?>/uploads/claims/<?= e($cl['proof_image']) ?>" class="img-fluid img-thumbnail mt-2">
-                <?php endif; ?>
-                <form method="POST" class="mt-3" novalidate>
-                  <?= csrf_field() ?>
-                  <input type="hidden" name="claim_id" value="<?= $cl['id'] ?>">
-                  <div class="mb-2">
-                    <label for="adminNote<?= $cl['id'] ?>" class="form-label small">Admin Note (reason for rejection etc.)</label>
-                    <textarea name="admin_note" id="adminNote<?= $cl['id'] ?>" class="form-control form-control-sm" rows="2"></textarea>
+<!-- ── Queue: Pending Claims + Custody Items ──── -->
+<div class="ops-grid">
+
+  <!-- Pending Claims Queue -->
+  <div class="panel">
+    <div class="panel-header">
+      <span><i class="ti ti-clock me-1" style="color:#d29922"></i>Claim Queue <span class="badge bg-warning text-dark badge-ops"><?= count($pending_claims) ?></span></span>
+    </div>
+    <div class="panel-body">
+      <?php if (empty($pending_claims)): ?>
+        <div class="ops-empty">
+          <i class="ti ti-clipboard-check"></i>
+          <p>No pending claims</p>
+        </div>
+      <?php else: ?>
+      <div class="table-responsive">
+        <table class="table ops-table">
+          <thead><tr><th>Item</th><th>Claimant</th><th>Age</th><th></th></tr></thead>
+          <tbody>
+          <?php foreach ($pending_claims as $cl): ?>
+          <tr>
+            <td>
+              <a href="<?= APP_URL ?>/pages/item_detail.php?id=<?= $cl['item_id'] ?>"><?= e($cl['item_title']) ?></a>
+              <span class="badge-ops badge-ops-<?= $cl['item_type'] ?>"><?= $cl['item_type'] ?></span>
+            </td>
+            <td>
+              <span><?= e($cl['claimant_name']) ?></span>
+              <span class="text-muted d-block" style="font-size:0.72rem"><?= e($cl['student_id'] ?? '') ?></span>
+            </td>
+            <td><span class="text-muted" style="font-size:0.75rem"><?= time_ago($cl['created_at']) ?></span></td>
+            <td>
+              <button class="btn btn-ops btn-ops-sm btn-ops-review" data-bs-toggle="modal" data-bs-target="#claimModal<?= $cl['id'] ?>">Review</button>
+            </td>
+          </tr>
+          <div class="modal fade" id="claimModal<?= $cl['id'] ?>" tabindex="-1">
+            <div class="modal-dialog modal-dialog-centered">
+              <div class="modal-content">
+                <div class="modal-header">
+                  <h6 class="modal-title">Review Claim</h6>
+                  <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                  <div style="background:#0d1117;border:1px solid #30363d;border-radius:6px;padding:12px;margin-bottom:12px">
+                    <div style="font-size:0.75rem;color:#484f58;text-transform:uppercase;margin-bottom:4px">Item</div>
+                    <div style="color:#e6edf3;font-weight:500"><?= e($cl['item_title']) ?></div>
                   </div>
-                  <div class="d-flex gap-2">
-                    <button type="submit" name="action" value="approve" class="btn btn-success btn-sm"><i class="ti ti-check me-1"></i>Approve</button>
-                    <button type="submit" name="action" value="reject"  class="btn btn-danger btn-sm"><i class="ti ti-x me-1"></i>Reject</button>
+                  <div style="background:#0d1117;border:1px solid #30363d;border-radius:6px;padding:12px;margin-bottom:12px">
+                    <div style="font-size:0.75rem;color:#484f58;text-transform:uppercase;margin-bottom:4px">Claimant</div>
+                    <div><?= e($cl['claimant_name']) ?> <span class="text-muted">/ <?= e($cl['claimant_email']) ?></span></div>
+                    <div class="text-muted" style="font-size:0.75rem"><?= e($cl['student_id'] ?? '—') ?></div>
                   </div>
-                </form>
+                  <div style="background:#0d1117;border:1px solid #30363d;border-radius:6px;padding:12px;margin-bottom:12px">
+                    <div style="font-size:0.75rem;color:#484f58;text-transform:uppercase;margin-bottom:4px">Proof</div>
+                    <div style="font-size:0.85rem"><?= nl2br(e($cl['proof_description'])) ?></div>
+                    <?php if ($cl['proof_image']): ?>
+                      <img src="<?= APP_URL ?>/uploads/claims/<?= e($cl['proof_image']) ?>" class="img-fluid mt-2" style="max-height:160px;border-radius:4px;border:1px solid #30363d">
+                    <?php endif; ?>
+                  </div>
+                  <form method="POST" novalidate>
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="claim_id" value="<?= $cl['id'] ?>">
+                    <label class="form-label" style="font-size:0.75rem;color:#8b949e">Admin Note</label>
+                    <textarea name="admin_note" class="form-control form-control-sm mb-2" style="background:#0d1117;border-color:#30363d;color:#c9d1d9;font-size:0.85rem" rows="2"></textarea>
+                    <div class="d-flex gap-2">
+                      <button type="submit" name="action" value="approve" class="btn btn-ops btn-ops-review flex-fill"><i class="ti ti-check me-1"></i>Approve</button>
+                      <button type="submit" name="action" value="reject" class="btn btn-ops flex-fill" style="border-color:rgba(248,81,73,0.3);color:#f85149"><i class="ti ti-x me-1"></i>Reject</button>
+                    </div>
+                  </form>
+                </div>
               </div>
             </div>
           </div>
-        </div>
-        <?php endforeach; ?>
-        </tbody>
-      </table>
-    </div>
-    <?php endif; ?>
-  </div>
-</div>
-
-<!-- Claimed Items (awaiting collection) -->
-<div class="card shadow-sm mb-4">
-  <div class="card-header bg-white fw-semibold">
-    <i class="ti ti-tag me-1"></i>Claimed Items — Awaiting Collection
-    <span class="badge bg-warning ms-1"><?= count($claimed_items) ?></span>
-  </div>
-  <div class="table-responsive">
-    <table class="table table-hover mb-0">
-      <thead class="table-light"><tr>
-        <th>Title</th><th>Category</th><th>Location</th><th>Reporter</th><th>Date</th><th>Action</th>
-      </tr></thead>
-      <tbody>
-      <?php foreach ($claimed_items as $row): ?>
-      <tr>
-        <td><a href="<?= APP_URL ?>/pages/item_detail.php?id=<?= $row['id'] ?>"><?= e($row['title']) ?></a></td>
-        <td><?= e($row['cat_name']) ?></td>
-        <td><?= e($row['loc_name']) ?></td>
-        <td><?= e($row['reporter']) ?></td>
-        <td><?= fmt_date($row['date_occurred']) ?></td>
-        <td>
-          <form method="POST" class="d-inline" novalidate>
-            <?= csrf_field() ?>
-            <input type="hidden" name="item_id" value="<?= $row['id'] ?>">
-            <button type="submit" name="action" value="resolve" class="btn btn-sm btn-success"
-              data-confirm="Mark this item as resolved? The claimant has collected it."><i class="ti ti-rosette me-1"></i>Mark Resolved</button>
-          </form>
-        </td>
-      </tr>
-      <?php endforeach; ?>
-      <?php if (empty($claimed_items)): ?>
-        <tr><td colspan="6" class="text-center text-muted py-4">No claimed items awaiting collection.</td></tr>
+          <?php endforeach; ?>
+          </tbody>
+        </table>
+      </div>
       <?php endif; ?>
-      </tbody>
-    </table>
+    </div>
+  </div>
+
+  <!-- Custody / Collection Queue -->
+  <div class="panel">
+    <div class="panel-header">
+      <span><i class="ti ti-lock me-1" style="color:#d29922"></i>Custody Queue <span class="badge badge-ops badge-ops-claimed"><?= count($custody_items) ?></span></span>
+    </div>
+    <div class="panel-body">
+      <?php if (empty($custody_items)): ?>
+        <div class="ops-empty">
+          <i class="ti ti-package"></i>
+          <p>No items in custody</p>
+        </div>
+      <?php else: ?>
+      <div class="table-responsive">
+        <table class="table ops-table">
+          <thead><tr><th>Item</th><th>Location</th><th>Since</th><th></th></tr></thead>
+          <tbody>
+          <?php foreach ($custody_items as $item): ?>
+          <tr>
+            <td><a href="<?= APP_URL ?>/pages/item_detail.php?id=<?= $item['id'] ?>"><?= e($item['title']) ?></a></td>
+            <td><span class="text-muted" style="font-size:0.75rem"><?= e($item['loc_name']) ?></span></td>
+            <td><span class="text-muted" style="font-size:0.75rem"><?= time_ago($item['updated_at']) ?></span></td>
+            <td>
+              <form method="POST" class="d-inline">
+                <?= csrf_field() ?>
+                <input type="hidden" name="item_id" value="<?= $item['id'] ?>">
+                <button type="submit" name="action" value="resolve" class="btn btn-ops btn-ops-sm btn-ops-resolve" data-confirm="Mark as resolved?">Resolve</button>
+              </form>
+            </td>
+          </tr>
+          <?php endforeach; ?>
+          </tbody>
+        </table>
+      </div>
+      <?php endif; ?>
+    </div>
   </div>
 </div>
 
-<!-- Recent Reports -->
-<div class="card shadow-sm">
-  <div class="card-header bg-white fw-semibold"><i class="ti ti-list me-1"></i>Recent Reports</div>
-  <div class="table-responsive">
-    <table class="table table-hover mb-0">
-      <thead class="table-light"><tr>
-        <th>Title</th><th>Type</th><th>Category</th><th>Location</th><th>Reporter</th><th>Date</th><th>Status</th>
-      </tr></thead>
-      <tbody>
-      <?php foreach ($recent_items as $row): ?>
-      <tr>
-        <td><a href="<?= APP_URL ?>/pages/item_detail.php?id=<?= $row['id'] ?>"><?= e($row['title']) ?></a></td>
-        <td><span class="badge bg-<?= item_type_color($row['type']) ?>"><?= $row['type'] ?></span></td>
-        <td><?= e($row['cat_name']) ?></td>
-        <td><?= e($row['loc_name']) ?></td>
-        <td><?= e($row['reporter']) ?></td>
-        <td><?= fmt_date($row['date_occurred']) ?></td>
-        <td><span class="badge bg-<?= item_status_color($row['status']) ?>"><?= $row['status'] ?></span></td>
-      </tr>
-      <?php endforeach; ?>
-      </tbody>
-    </table>
+<!-- ── Incoming Reports ─────────────────────────── -->
+<div class="ops-grid">
+  <div class="panel">
+    <div class="panel-header">
+      <span><i class="ti ti-alert-triangle me-1 color-danger"></i>Lost Reports <span class="badge badge-ops badge-ops-lost"><?= count($recent_lost) ?></span></span>
+      <a href="<?= APP_URL ?>/pages/browse.php?type=lost" class="btn btn-ops btn-ops-sm">All</a>
+    </div>
+    <div class="panel-body">
+      <div class="table-responsive">
+        <table class="table ops-table">
+          <thead><tr><th>Title</th><th>Location</th><th>Reporter</th><th>Status</th></tr></thead>
+          <tbody>
+          <?php foreach ($recent_lost as $item): ?>
+          <tr>
+            <td><a href="<?= APP_URL ?>/pages/item_detail.php?id=<?= $item['id'] ?>"><?= e($item['title']) ?></a></td>
+            <td><span class="text-muted" style="font-size:0.75rem"><?= e($item['loc_name']) ?></span></td>
+            <td><span class="text-muted" style="font-size:0.75rem"><?= e($item['reporter']) ?></span></td>
+            <td><span class="badge-ops badge-ops-<?= $item['status'] ?>"><?= $item['status'] ?></span></td>
+          </tr>
+          <?php endforeach; ?>
+          <?php if (empty($recent_lost)): ?>
+            <tr><td colspan="4" class="ops-empty"><p>None</p></td></tr>
+          <?php endif; ?>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-header">
+      <span><i class="ti ti-circle-check me-1 color-success"></i>Found Reports <span class="badge badge-ops badge-ops-found"><?= count($recent_found) ?></span></span>
+      <a href="<?= APP_URL ?>/pages/browse.php?type=found" class="btn btn-ops btn-ops-sm">All</a>
+    </div>
+    <div class="panel-body">
+      <div class="table-responsive">
+        <table class="table ops-table">
+          <thead><tr><th>Title</th><th>Location</th><th>Reporter</th><th>Status</th></tr></thead>
+          <tbody>
+          <?php foreach ($recent_found as $item): ?>
+          <tr>
+            <td><a href="<?= APP_URL ?>/pages/item_detail.php?id=<?= $item['id'] ?>"><?= e($item['title']) ?></a></td>
+            <td><span class="text-muted" style="font-size:0.75rem"><?= e($item['loc_name']) ?></span></td>
+            <td><span class="text-muted" style="font-size:0.75rem"><?= e($item['reporter']) ?></span></td>
+            <td><span class="badge-ops badge-ops-<?= $item['status'] ?>"><?= $item['status'] ?></span></td>
+          </tr>
+          <?php endforeach; ?>
+          <?php if (empty($recent_found)): ?>
+            <tr><td colspan="4" class="ops-empty"><p>None</p></td></tr>
+          <?php endif; ?>
+          </tbody>
+        </table>
+      </div>
+    </div>
   </div>
 </div>
-<?php require_once __DIR__ . '/../includes/footer.php'; ?>
+
+<!-- ── Analytics ────────────────────────────────── -->
+<div class="ops-grid" style="grid-template-columns: 2fr 1fr">
+  <div class="panel">
+    <div class="panel-header"><span><i class="ti ti-chart-bar me-1"></i>Reports / Month</span></div>
+    <div class="panel-body has-padding">
+      <div class="chart-box"><canvas id="chartMonthly"></canvas></div>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="panel-header"><span><i class="ti ti-chart-pie me-1"></i>By Category</span></div>
+    <div class="panel-body has-padding">
+      <div class="chart-box"><canvas id="chartCategories"></canvas></div>
+    </div>
+  </div>
+</div>
+
+<div class="ops-grid" style="grid-template-columns: 1fr 1fr">
+  <div class="panel">
+    <div class="panel-header"><span><i class="ti ti-chart-bar me-1"></i>Lost vs Found</span></div>
+    <div class="panel-body has-padding">
+      <div class="chart-box"><canvas id="chartType"></canvas></div>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="panel-header"><span><i class="ti ti-chart-pie me-1"></i>Status Distribution</span></div>
+    <div class="panel-body has-padding">
+      <div class="chart-box"><canvas id="chartStatus"></canvas></div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Activity Feed ────────────────────────────── -->
+<div class="panel">
+  <div class="panel-header">
+    <span><i class="ti ti-activity me-1 color-info"></i>System Activity</span>
+  </div>
+  <div class="panel-body">
+    <div class="ops-feed">
+      <?php foreach ($activity as $act): ?>
+      <?php
+        $ind = in_array($act['status'], ['resolved','claimed']) ? 'feed-indicator-resolved' : ($act['type'] === 'found' ? 'feed-indicator-found' : 'feed-indicator-lost');
+        $label = in_array($act['status'], ['resolved','claimed']) ? 'resolved' : $act['type'];
+      ?>
+      <div class="ops-feed-item">
+        <div class="feed-indicator <?= $ind ?>"></div>
+        <div class="feed-content">
+          <strong><?= e($act['title']) ?></strong>
+          <span class="text-muted"> &mdash; <?= $label ?> &middot; <?= e($act['loc_name']) ?></span>
+        </div>
+        <div class="feed-time"><?= time_ago($act['created_at']) ?></div>
+      </div>
+      <?php endforeach; ?>
+      <?php if (empty($activity)): ?>
+        <div class="ops-empty">
+          <i class="ti ti-history"></i>
+          <p>No activity recorded</p>
+        </div>
+      <?php endif; ?>
+    </div>
+  </div>
+</div>
+
+<!-- ── Chart.js ─────────────────────────────────── -->
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  const chartDefaults = {
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: { legend: { display: false } },
+    scales: {
+      x: { grid: { color: '#21262d' }, ticks: { color: '#484f58', font: { size: 11 } } },
+      y: { grid: { color: '#21262d' }, ticks: { color: '#484f58', font: { size: 11 }, stepSize: 1 }, beginAtZero: true }
+    }
+  };
+
+  // Monthly trend
+  new Chart(document.getElementById('chartMonthly'), {
+    type: 'bar',
+    data: {
+      labels: <?= json_encode(array_column($chart_monthly, 'month') ?: ['—']) ?>,
+      datasets: [{
+        data: <?= json_encode(array_column($chart_monthly, 'count') ?: [0]) ?>,
+        backgroundColor: 'rgba(56,139,253,0.6)',
+        borderColor: '#388bfd',
+        borderWidth: 1,
+        borderRadius: 4,
+      }]
+    },
+    options: chartDefaults
+  });
+
+  // Category doughnut
+  new Chart(document.getElementById('chartCategories'), {
+    type: 'doughnut',
+    data: {
+      labels: <?= json_encode(array_column($chart_categories, 'name') ?: ['—']) ?>,
+      datasets: [{
+        data: <?= json_encode(array_column($chart_categories, 'count') ?: [0]) ?>,
+        backgroundColor: ['#388bfd','#3fb950','#f85149','#d29922','#bc8cff','#79c0ff','#ffa657','#7ee787'],
+        borderWidth: 0,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { position: 'right', labels: { color: '#8b949e', padding: 8, font: { size: 11 } } } }
+    }
+  });
+
+  // Type bar
+  const typeLabels = <?= json_encode(array_column($chart_type, 'type')) ?>;
+  new Chart(document.getElementById('chartType'), {
+    type: 'bar',
+    data: {
+      labels: typeLabels.length ? typeLabels.map(t => t.charAt(0).toUpperCase()+t.slice(1)) : ['—'],
+      datasets: [{
+        data: <?= json_encode(array_column($chart_type, 'count') ?: [0]) ?>,
+        backgroundColor: typeLabels.includes('lost') ? 'rgba(248,81,73,0.6)' : 'rgba(56,139,253,0.6)',
+        borderColor: typeLabels.includes('lost') ? '#f85149' : '#388bfd',
+        borderWidth: 1,
+        borderRadius: 4,
+      }]
+    },
+    options: chartDefaults
+  });
+
+  // Status pie
+  const statusMap = { open:'#8b949e', claimed:'#d29922', resolved:'#3fb950', archived:'#484f58' };
+  const statusLabels = <?= json_encode(array_column($chart_status, 'status')) ?>;
+  new Chart(document.getElementById('chartStatus'), {
+    type: 'doughnut',
+    data: {
+      labels: statusLabels.length ? statusLabels.map(s => s.charAt(0).toUpperCase()+s.slice(1)) : ['—'],
+      datasets: [{
+        data: <?= json_encode(array_column($chart_status, 'count') ?: [0]) ?>,
+        backgroundColor: statusLabels.length ? statusLabels.map(s => statusMap[s]||'#484f58') : ['#484f58'],
+        borderWidth: 0,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { position: 'right', labels: { color: '#8b949e', padding: 8, font: { size: 11 } } } }
+    }
+  });
+});
+</script>
+
+<?php require_once __DIR__ . '/../includes/admin_footer.php'; ?>

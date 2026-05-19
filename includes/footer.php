@@ -5,10 +5,10 @@
 ?>
 </main>
 
-<footer class="bg-dark text-white-50 py-3 mt-5" role="contentinfo">
+<footer class="bg-dark text-white-50 py-4 mt-5" role="contentinfo">
   <div class="container text-center small">
-    <i class="ti ti-search me-1" aria-hidden="true"></i>
-    &copy; <?= date('Y') ?> Ardhi University Lost &amp; Found System &mdash; v<?= APP_VERSION ?>
+    <div>&copy; 2026 ARU Lost &amp; Found System</div>
+    <div>Developed for Ardhi University</div>
   </div>
 </footer>
 

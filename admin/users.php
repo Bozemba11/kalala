@@ -1,6 +1,6 @@
 <?php
 // ============================================================
-// admin/users.php — Manage all registered users
+// admin/users.php — Manage users
 // ============================================================
 require_once __DIR__ . '/../config/app.php';
 require_once __DIR__ . '/../includes/auth.php';
@@ -10,10 +10,9 @@ require_role('admin');
 $pdo      = db();
 $admin_id = (int)$_SESSION['user_id'];
 
-// Handle toggle active / change role
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && verify_csrf()) {
     $target = (int)($_POST['user_id'] ?? 0);
-    if ($target === $admin_id) { set_flash('error','You cannot modify your own account.'); }
+    if ($target === $admin_id) { set_flash('error','Cannot modify your own account.'); }
     else {
         $action = $_POST['action'] ?? '';
         if ($action === 'toggle_active') {
@@ -38,77 +37,78 @@ $stmt = $pdo->prepare("SELECT * FROM users $where ORDER BY created_at DESC");
 $stmt->execute($params);
 $users = $stmt->fetchAll();
 
-$page_title = 'Manage Users';
-require_once __DIR__ . '/../includes/header.php';
+$page_title = 'Users';
+require_once __DIR__ . '/../includes/admin_header.php';
 ?>
-<div class="d-flex justify-content-between align-items-center mb-4">
-  <h5><i class="ti ti-users me-1"></i>User Management</h5>
-  <a href="<?= APP_URL ?>/admin/dashboard.php" class="btn btn-sm btn-outline-secondary">
-    <i class="ti ti-arrow-left me-1"></i>Dashboard
-  </a>
+
+<div class="page-header d-flex justify-content-between align-items-start">
+  <div>
+    <h4>User Management</h4>
+    <span class="text-muted"><?= count($users) ?> registered users</span>
+  </div>
+  <a href="<?= APP_URL ?>/admin/dashboard.php" class="btn btn-ops"><i class="ti ti-arrow-left me-1"></i>Dashboard</a>
 </div>
 
-<!-- Search -->
-<form method="GET" class="mb-3 d-flex gap-2" novalidate>
-  <input type="text" name="q" class="form-control form-control-sm w-auto" placeholder="Search name or email…" value="<?= e($q) ?>">
-  <button class="btn btn-sm btn-primary"><i class="ti ti-search me-1"></i>Search</button>
-  <?php if ($q): ?><a href="?" class="btn btn-sm btn-outline-secondary"><i class="ti ti-x me-1"></i>Clear</a><?php endif; ?>
+<form method="GET" class="d-flex gap-2 mb-3" novalidate>
+  <input type="text" name="q" class="form-control form-control-sm" style="width:250px;background:#0d1117;border-color:#30363d;color:#c9d1d9" placeholder="Search name or email…" value="<?= e($q) ?>">
+  <button class="btn btn-ops btn-ops-sm"><i class="ti ti-search"></i></button>
+  <?php if ($q): ?><a href="?" class="btn btn-ops btn-ops-sm"><i class="ti ti-x"></i></a><?php endif; ?>
 </form>
 
-<div class="card shadow-sm">
-  <div class="table-responsive">
-    <table class="table table-hover align-middle mb-0">
-      <thead class="table-light">
-        <tr>
-          <th>Name</th><th>Email</th><th>Reg No.</th><th>Role</th><th>Status</th><th>Joined</th><th>Actions</th>
+<div class="panel">
+  <div class="panel-body">
+    <div class="table-responsive">
+      <table class="table ops-table">
+        <thead><tr>
+          <th>Name</th><th>Email</th><th>Reg No.</th><th>Role</th><th>Status</th><th>Joined</th><th></th>
+        </tr></thead>
+        <tbody>
+        <?php foreach ($users as $u): ?>
+        <tr style="<?= !$u['is_active'] ? 'opacity:0.5' : '' ?>">
+          <td><?= e($u['full_name']) ?></td>
+          <td><span class="text-muted" style="font-size:0.78rem"><?= e($u['email']) ?></span></td>
+          <td><span class="text-muted" style="font-size:0.78rem"><?= e($u['student_id'] ?? '—') ?></span></td>
+          <td>
+            <?php if ($u['id'] !== $admin_id): ?>
+            <form method="POST" class="d-flex align-items-center gap-1">
+              <?= csrf_field() ?>
+              <input type="hidden" name="user_id" value="<?= $u['id'] ?>">
+              <input type="hidden" name="action" value="change_role">
+              <select name="new_role" class="form-select form-select-sm" style="width:100px;background:#0d1117;border-color:#30363d;color:#c9d1d9;font-size:0.75rem;padding:2px 6px" onchange="this.form.submit()">
+                <?php foreach (['student','staff','security','admin'] as $r): ?>
+                  <option value="<?= $r ?>" <?= $u['role']===$r?'selected':'' ?>><?= ucfirst($r) ?></option>
+                <?php endforeach; ?>
+              </select>
+            </form>
+            <?php else: ?>
+              <span class="badge-ops" style="background:rgba(56,139,253,0.15);color:#388bfd">Admin</span>
+            <?php endif; ?>
+          </td>
+          <td>
+            <span class="badge-ops <?= $u['is_active'] ? 'badge-ops-found' : 'badge-ops-open' ?>">
+              <?= $u['is_active'] ? 'Active' : 'Inactive' ?>
+            </span>
+          </td>
+          <td><span class="text-muted" style="font-size:0.75rem"><?= fmt_date($u['created_at']) ?></span></td>
+          <td>
+            <?php if ($u['id'] !== $admin_id): ?>
+            <form method="POST" class="d-inline">
+              <?= csrf_field() ?>
+              <input type="hidden" name="user_id" value="<?= $u['id'] ?>">
+              <input type="hidden" name="action" value="toggle_active">
+              <button class="btn btn-ops btn-ops-sm" style="<?= $u['is_active'] ? 'border-color:rgba(248,81,73,0.3);color:#f85149' : 'border-color:rgba(63,185,80,0.3);color:#3fb950' ?>"
+                data-confirm="<?= $u['is_active'] ? 'Deactivate?' : 'Activate?' ?>">
+                <?= $u['is_active'] ? 'Disable' : 'Enable' ?>
+              </button>
+            </form>
+            <?php endif; ?>
+          </td>
         </tr>
-      </thead>
-      <tbody>
-      <?php foreach ($users as $u): ?>
-      <tr class="<?= !$u['is_active'] ? 'table-secondary text-muted' : '' ?>">
-        <td><?= e($u['full_name']) ?></td>
-        <td><?= e($u['email']) ?></td>
-        <td><?= e($u['student_id'] ?? '—') ?></td>
-        <td>
-          <?php if ($u['id'] !== $admin_id): ?>
-          <form method="POST" class="d-flex gap-1 align-items-center">
-            <?= csrf_field() ?>
-            <input type="hidden" name="user_id" value="<?= $u['id'] ?>">
-            <input type="hidden" name="action" value="change_role">
-            <select name="new_role" class="form-select form-select-sm" style="width:110px"
-              onchange="this.form.submit()">
-              <?php foreach (['student','staff','security','admin'] as $r): ?>
-                <option value="<?= $r ?>" <?= $u['role']===$r?'selected':'' ?>><?= ucfirst($r) ?></option>
-              <?php endforeach; ?>
-            </select>
-          </form>
-          <?php else: ?>
-            <span class="badge bg-primary">Admin (you)</span>
-          <?php endif; ?>
-        </td>
-        <td>
-          <span class="badge bg-<?= $u['is_active'] ? 'success' : 'secondary' ?>">
-            <?= $u['is_active'] ? 'Active' : 'Inactive' ?>
-          </span>
-        </td>
-        <td><?= fmt_date($u['created_at']) ?></td>
-        <td>
-          <?php if ($u['id'] !== $admin_id): ?>
-          <form method="POST" class="d-inline">
-            <?= csrf_field() ?>
-            <input type="hidden" name="user_id" value="<?= $u['id'] ?>">
-            <input type="hidden" name="action" value="toggle_active">
-            <button class="btn btn-sm btn-<?= $u['is_active'] ? 'outline-danger' : 'outline-success' ?>"
-              data-confirm="<?= $u['is_active'] ? 'Deactivate this user?' : 'Activate this user?' ?>">
-              <?= $u['is_active'] ? 'Deactivate' : 'Activate' ?>
-            </button>
-          </form>
-          <?php endif; ?>
-        </td>
-      </tr>
-      <?php endforeach; ?>
-      </tbody>
-    </table>
+        <?php endforeach; ?>
+        </tbody>
+      </table>
+    </div>
   </div>
 </div>
-<?php require_once __DIR__ . '/../includes/footer.php'; ?>
+
+<?php require_once __DIR__ . '/../includes/admin_footer.php'; ?>

@@ -20,61 +20,124 @@ $notif = $user ? unread_count($user['id']) : 0;
   <!-- Custom -->
   <link href="<?= APP_URL ?>/assets/css/style.css" rel="stylesheet">
 </head>
-<body>
+<body class="aru-app-body">
 
 <a class="skip-link" href="#main-content">Skip to main content</a>
 
-<nav class="navbar navbar-expand-lg navbar-dark bg-primary shadow-sm" role="navigation" aria-label="Main navigation">
-  <div class="container">
-    <a class="navbar-brand fw-bold" href="<?= APP_URL ?>" aria-label="ARU Lost & Found Home">
-      <i class="ti ti-search me-1"></i> ARU Lost &amp; Found
-    </a>
-    <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navMain" aria-controls="navMain" aria-expanded="false" aria-label="Toggle navigation">
-      <span class="navbar-toggler-icon"></span>
-    </button>
+<nav class="navbar navbar-expand-lg navbar-dark aru-navbar" role="navigation" aria-label="Main navigation">
+  <div class="container-fluid px-3 px-lg-4">
+    <div class="d-flex flex-column flex-lg-row align-items-start align-items-lg-center gap-2">
+      <a class="navbar-brand fw-bold d-flex align-items-center" href="<?= APP_URL ?>" aria-label="ARU Lost & Found Home">
+        <div class="aru-brand-icon"><i class="ti ti-search"></i></div>
+        <div>
+          <div class="d-flex align-items-center gap-2">
+            <span class="h6 mb-0">ARU Lost &amp; Found</span>
+          </div>
+          <div class="navbar-tagline text-white-75 small">Lost & Found Management System</div>
+        </div>
+      </a>
+      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navMain" aria-controls="navMain" aria-expanded="false" aria-label="Toggle navigation">
+        <span class="navbar-toggler-icon"></span>
+      </button>
+    </div>
+
+    <!-- Nav Content -->
     <div class="collapse navbar-collapse" id="navMain">
-      <ul class="navbar-nav me-auto">
-        <li class="nav-item"><a class="nav-link" href="<?= APP_URL ?>/index.php" <?= basename($_SERVER['SCRIPT_NAME']) === 'index.php' ? 'aria-current="page"' : '' ?>>Home</a></li>
-        <li class="nav-item"><a class="nav-link" href="<?= APP_URL ?>/pages/browse.php" <?= strpos($_SERVER['SCRIPT_NAME'], '/pages/browse.php') !== false ? 'aria-current="page"' : '' ?>>Browse Items</a></li>
+      <!-- Primary Links -->
+      <ul class="navbar-nav me-auto gap-lg-1">
+        <li class="nav-item">
+          <a class="nav-link <?= basename($_SERVER['SCRIPT_NAME']) === 'index.php' ? 'active' : '' ?>" href="<?= APP_URL ?>/index.php" aria-current="<?= basename($_SERVER['SCRIPT_NAME']) === 'index.php' ? 'page' : 'false' ?>">
+            <i class="ti ti-home me-1"></i>Home
+          </a>
+        </li>
+        <li class="nav-item">
+          <a class="nav-link <?= strpos($_SERVER['SCRIPT_NAME'], '/pages/browse.php') !== false ? 'active' : '' ?>" href="<?= APP_URL ?>/pages/browse.php" aria-current="<?= strpos($_SERVER['SCRIPT_NAME'], '/pages/browse.php') !== false ? 'page' : 'false' ?>">
+            <i class="ti ti-list-search me-1"></i>Browse
+          </a>
+        </li>
         <?php if ($user): ?>
-        <li class="nav-item"><a class="nav-link" href="<?= APP_URL ?>/pages/report.php" <?= strpos($_SERVER['SCRIPT_NAME'], '/pages/report.php') !== false ? 'aria-current="page"' : '' ?>>Report Item</a></li>
-        <li class="nav-item"><a class="nav-link" href="<?= APP_URL ?>/pages/my_reports.php" <?= strpos($_SERVER['SCRIPT_NAME'], '/pages/my_reports.php') !== false ? 'aria-current="page"' : '' ?>>My Reports</a></li>
+        <li class="nav-item">
+          <a class="nav-link <?= strpos($_SERVER['SCRIPT_NAME'], '/pages/report.php') !== false ? 'active' : '' ?>" href="<?= APP_URL ?>/pages/report.php" aria-current="<?= strpos($_SERVER['SCRIPT_NAME'], '/pages/report.php') !== false ? 'page' : 'false' ?>">
+            <i class="ti ti-plus-circle me-1"></i>Report Item
+          </a>
+        </li>
+        <li class="nav-item">
+          <a class="nav-link <?= strpos($_SERVER['SCRIPT_NAME'], '/pages/my_reports.php') !== false ? 'active' : '' ?>" href="<?= APP_URL ?>/pages/my_reports.php" aria-current="<?= strpos($_SERVER['SCRIPT_NAME'], '/pages/my_reports.php') !== false ? 'page' : 'false' ?>">
+            <i class="ti ti-file-text me-1"></i>My Reports
+          </a>
+        </li>
         <?php endif; ?>
       </ul>
-      <ul class="navbar-nav ms-auto align-items-center">
+
+      <!-- Secondary Links -->
+      <ul class="navbar-nav ms-auto align-items-center gap-lg-1">
         <?php if ($user): ?>
-          <li class="nav-item me-2">
-            <a class="nav-link position-relative" href="<?= APP_URL ?>/pages/notifications.php" aria-label="Notifications<?= $notif > 0 ? " ($notif unread)" : '' ?>">
+          <!-- Notifications -->
+          <li class="nav-item">
+            <a class="nav-link position-relative" href="<?= APP_URL ?>/pages/notifications.php" aria-label="Notifications<?= $notif > 0 ? " ($notif unread)" : '' ?>" title="View notifications">
               <i class="ti ti-bell fs-5"></i>
               <?php if ($notif > 0): ?>
-                <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger" aria-label="<?= $notif ?> unread notifications"><?= $notif ?></span>
+                <span class="notification-badge" aria-label="<?= $notif ?> unread notifications"><?= $notif ?></span>
               <?php endif; ?>
             </a>
           </li>
+
+          <!-- User Dropdown -->
           <li class="nav-item dropdown">
-            <a class="nav-link dropdown-toggle" href="#" data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="false" id="userDropdown">
-              <i class="ti ti-user-circle me-1" aria-hidden="true"></i><?= e($user['full_name']) ?>
+            <a class="nav-link nav-user-profile dropdown-toggle" href="#" data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="false" id="userDropdown" title="User menu">
+              <i class="ti ti-user-circle fs-5 me-1" aria-hidden="true"></i>
+              <span class="d-none d-md-inline"><?= e($user['full_name']) ?></span>
             </a>
-            <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="userDropdown">
-              <li><span class="dropdown-item-text text-muted small"><?= e(ucfirst($user['role'])) ?></span></li>
+            <ul class="dropdown-menu dropdown-menu-end aru-dropdown" aria-labelledby="userDropdown">
+              <li>
+                <span class="dropdown-header">
+                  <small class="text-muted">Role: <?= e(ucfirst($user['role'])) ?></small>
+                </span>
+              </li>
               <li><hr class="dropdown-divider"></li>
               <?php if (in_array($user['role'], ['admin'])): ?>
-              <li><a class="dropdown-item" href="<?= APP_URL ?>/admin/dashboard.php"><i class="ti ti-layout-dashboard me-1" aria-hidden="true"></i>Admin Panel</a></li>
+              <li><a class="dropdown-item" href="<?= APP_URL ?>/admin/dashboard.php"><i class="ti ti-layout-dashboard me-2" aria-hidden="true"></i>Admin Panel</a></li>
               <?php endif; ?>
               <?php if ($user['role'] === 'security'): ?>
-              <li><a class="dropdown-item" href="<?= APP_URL ?>/security/dashboard.php"><i class="ti ti-shield me-1" aria-hidden="true"></i>Security Panel</a></li>
+              <li><a class="dropdown-item" href="<?= APP_URL ?>/security/dashboard.php"><i class="ti ti-shield me-2" aria-hidden="true"></i>Security Panel</a></li>
               <?php endif; ?>
-              <li><a class="dropdown-item" href="<?= APP_URL ?>/auth/logout.php"><i class="ti ti-logout me-1" aria-hidden="true"></i>Logout</a></li>
+              <li><hr class="dropdown-divider"></li>
+              <li><a class="dropdown-item text-danger" href="<?= APP_URL ?>/auth/logout.php"><i class="ti ti-logout me-2" aria-hidden="true"></i>Sign Out</a></li>
             </ul>
           </li>
         <?php else: ?>
-          <li class="nav-item"><a class="btn btn-outline-light me-2 btn-sm" href="<?= APP_URL ?>/auth/login.php">Login</a></li>
-          <li class="nav-item"><a class="btn btn-light btn-sm" href="<?= APP_URL ?>/auth/register.php">Register</a></li>
+          <!-- Auth Links -->
+          <li class="nav-item">
+            <a class="btn btn-outline-light btn-sm me-2" href="<?= APP_URL ?>/auth/login.php" role="button">
+              <i class="ti ti-login me-1"></i>Login
+            </a>
+          </li>
+          <li class="nav-item">
+            <a class="btn btn-light btn-sm" href="<?= APP_URL ?>/auth/register.php" role="button">
+              <i class="ti ti-user-plus me-1"></i>Register
+            </a>
+          </li>
         <?php endif; ?>
       </ul>
     </div>
   </div>
 </nav>
+
+<?php if (!empty($page_title)): ?>
+  <section class="aru-page-header py-4 border-bottom bg-white">
+    <div class="container-fluid px-3 px-lg-4">
+      <div class="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
+        <div>
+          <h1 class="h3 mb-1 text-dark"><?= e($page_title) ?></h1>
+          <p class="text-muted mb-0">Use this panel to manage missing and found items across the ARU community.</p>
+        </div>
+        <?php if ($user): ?>
+          <div class="text-muted small">Signed in as <?= e($user['full_name']) ?></div>
+        <?php endif; ?>
+      </div>
+    </div>
+  </section>
+<?php endif; ?>
 
 <main class="container py-4" id="main-content">
 <?= flash_html() ?>

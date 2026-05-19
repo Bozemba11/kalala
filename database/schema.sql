@@ -118,6 +118,9 @@ CREATE TABLE match_log (
 
 -- ─── DEFAULT ADMIN ACCOUNT ──────────────────────────────────
 -- Password: Admin@ARU2025  (change immediately after first login)
+-- Note: the hash below is for password "Admin@ARU2025".
+-- If you re-import this schema, generate a fresh hash with:
+--   php -r "echo password_hash('Admin@ARU2025', PASSWORD_BCRYPT, ['cost'=>12]);"
 INSERT INTO users (full_name, email, password, role) VALUES
 ('System Administrator', 'admin@aru.ac.tz',
- '$2y$12$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uSc/oiOeO', 'admin');
+ '$2y$12$cXm6KJh1VA5BAM0S5vZXtu3YSNVbo8W9Hikr8yc891bBbVHsAr.8y', 'admin');
